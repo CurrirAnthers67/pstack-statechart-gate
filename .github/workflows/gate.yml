@@ -1,0 +1,53 @@
+name: gate
+
+# The statechart test suite with real Java and TLC. This public repo holds history-free snapshots
+# of one folder, plugins/pstack/skills/statechart, and its license; a push to ci/** runs it.
+
+on:
+  push:
+    branches: ['ci/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  statechart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TLC_URL: https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+      TLC_SHA256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26.7.0'
+      - name: TLC and Java
+        run: |
+          mkdir -p "$RUNNER_TEMP/tlc"
+          curl -fsSL -o "$RUNNER_TEMP/tlc/tla2tools.jar" "$TLC_URL"
+          echo "$TLC_SHA256  $RUNNER_TEMP/tlc/tla2tools.jar" | sha256sum -c -
+          java=java
+          if [ -n "${JAVA_HOME_21_X64:-}" ]; then java="$JAVA_HOME_21_X64/bin/java"; fi
+          "$java" -version
+          echo "cores: $(nproc)"
+          {
+            echo "TLA2TOOLS=$RUNNER_TEMP/tlc/tla2tools.jar"
+            echo "JAVA=$java"
+            echo "STATECHART_JAVA=$java"
+            echo "XDG_CACHE_HOME=$RUNNER_TEMP/cache"
+          } >> "$GITHUB_ENV"
+      - name: Test dependencies
+        working-directory: plugins/pstack/skills/statechart/scripts
+        run: npm install --ignore-scripts --no-audit --no-fund --no-package-lock
+      - name: Statechart suite
+        working-directory: plugins/pstack/skills/statechart/scripts
+        env:
+          # The runner is thrown away after the job, so the renderer test may install its pinned packages here.
+          PSTACK_ALLOW_INSTALL: '1'
+        run: npm test
